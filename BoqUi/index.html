@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام تسعير مقايسة HVAC - فندق السمان</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand">
+        <h1>نظام تسعير ومراجعة مقايسة HVAC — فندق السمان</h1>
+        <p>الشركة المنفذة: <strong dir="ltr">Yanbu Al-Waha Air Conditioning</strong> • المصدر: <strong>HVAC AL-SAMMAN HOTEL.xlsx (BILL 1)</strong> • الحفظ المحلي التلقائي مفعّل</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-ghost-light" id="btn-add-item">+ إضافة بند جديد</button>
+        <button class="btn btn-ghost-light" id="btn-export-xls">تصدير Excel (.xls)</button>
+        <button class="btn btn-ghost-light" id="btn-export-csv">تصدير CSV</button>
+        <button class="btn btn-ghost-light" id="btn-export-json">نسخ احتياطي JSON</button>
+        <button class="btn btn-ghost-light" id="btn-import-trigger">استيراد CSV / JSON</button>
+        <input type="file" id="file-import" accept=".csv,.json" style="display:none" />
+        <button class="btn btn-accent" id="btn-print-tender">طباعة / حفظ PDF</button>
+        <button class="btn btn-danger" id="btn-reset-data">استعادة الأصل</button>
+      </div>
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="tab-boq">1. جدول الكميات والتسعير</button>
+      <button class="tab-btn" data-tab="tab-tender">2. مقايسة العطاء (للطباعة والتقديم)</button>
+      <button class="tab-btn" data-tab="tab-audit">3. تحليل Excel و DWG والتنبيهات</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- KPIs -->
+    <section class="kpi-grid" id="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">إجمالي البنود</div>
+        <div class="kpi-value" id="kpi-total-items">0</div>
+        <div class="kpi-sub" id="kpi-filtered-sub">المعروض: 0</div>
+      </div>
+      <div class="kpi-card ok">
+        <div class="kpi-label">البنود المسعّرة</div>
+        <div class="kpi-value" id="kpi-priced-items">0</div>
+        <div class="kpi-sub" id="kpi-priced-pct">0% مكتمل</div>
+      </div>
+      <div class="kpi-card warn">
+        <div class="kpi-label">بنود غير مسعّرة (فارغة)</div>
+        <div class="kpi-value" id="kpi-unpriced-items">0</div>
+        <div class="kpi-sub">لا تُعامل كصفر تلقائيًا</div>
+      </div>
+      <div class="kpi-card warn">
+        <div class="kpi-label">بنود تحتاج مراجعة / استيضاح</div>
+        <div class="kpi-value" id="kpi-review-items">0</div>
+        <div class="kpi-sub">ملاحظات فنية أو تكرار</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">الإجمالي النهائي للمقايسة</div>
+        <div class="kpi-value" id="kpi-grand-total">0.00</div>
+        <div class="kpi-sub" id="kpi-currency-label">العملة غير محددة</div>
+      </div>
+    </section>
+
+    <div class="alert-banner" id="unpriced-banner" style="display:none;">
+      <div>
+        <strong>تنبيه تسعير:</strong> يوجد <span id="banner-unpriced-count">0</span> بندًا بدون سعر وحدة (غير مسعّر). تم تمييزها بصريًا ولا تدخل في الإجمالي بصفر.
+      </div>
+      <button class="btn btn-sm" id="btn-filter-unpriced">عرض البنود غير المسعّرة فقط</button>
+    </div>
+
+    <!-- TAB 1: BOQ & PRICING -->
+    <section id="tab-boq" class="tab-section active">
+      <div class="panel">
+        <div class="panel-title">
+          <span>البحث والتصفية والفرز</span>
+          <button class="btn btn-sm" id="btn-clear-filters">إعادة ضبط الفلاتر</button>
+        </div>
+        <div class="toolbar">
+          <div class="field">
+            <label for="search-input">بحث (رقم البند، الوصف، الشرح، المرجع)</label>
+            <input type="text" id="search-input" placeholder="مثال: VRF أو 350X350 أو SMOKE أو 1.4..." />
+          </div>
+          <div class="field">
+            <label for="filter-section">القسم الرئيسي</label>
+            <select id="filter-section">
+              <option value="ALL">جميع الأقسام</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-unit">الوحدة</label>
+            <select id="filter-unit">
+              <option value="ALL">جميع الوحدات</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-status">حالة التسعير / المراجعة</label>
+            <select id="filter-status">
+              <option value="ALL">الكل</option>
+              <option value="UNPRICED">غير مسعّر فقط</option>
+              <option value="PRICED">مسعّر فقط</option>
+              <option value="REVIEW">يحتاج مراجعة</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sort-select">ترتيب حسب</label>
+            <select id="sort-select">
+              <option value="default">الترتيب الأصلي</option>
+              <option value="itemNo">رقم البند</option>
+              <option value="qtyDesc">الكمية (الأعلى)</option>
+              <option value="totalDesc">الإجمالي (الأعلى)</option>
+              <option value="unpricedFirst">غير المسعّر أولاً</option>
+            </select>
+          </div>
+          <div>
+            <button class="btn btn-primary" id="btn-add-item-2">+ إضافة بند</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>جدول الكميات والتسعير التفصيلي</span>
+          <span style="font-size:12px; color:var(--text-muted);">يمكنك إدخال سعر التوريد والتركيب (يُجمعان تلقائيًا) أو إدخال سعر الوحدة الإجمالي مباشرة</span>
+        </div>
+        <div class="table-wrap">
+          <table class="boq-table">
+            <thead>
+              <tr>
+                <th>البند</th>
+                <th style="min-width:340px;">بيان الأعمال الأصلي والشرح والمراجع</th>
+                <th>الوحدة</th>
+                <th>الكمية</th>
+                <th>توريد (اختياري)</th>
+                <th>تركيب (اختياري)</th>
+                <th>سعر الوحدة</th>
+                <th>إجمالي البند</th>
+                <th class="no-print">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="boq-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Financial Settings & Summary -->
+      <div class="fin-grid">
+        <div class="panel">
+          <div class="panel-title">إعدادات العملة والإضافات والخصومات والضريبة</div>
+          <div class="fin-controls">
+            <div class="toggle-box">
+              <div class="toggle-head"><span>العملة (يدوي)</span></div>
+              <input type="text" id="fin-currency" placeholder="مثال: ر.س أو USD (اختياري)" />
+              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">لا تُفترض عملة تلقائية إذا تُركت فارغة.</div>
+            </div>
+
+            <div class="toggle-box">
+              <div class="toggle-head">
+                <label><input type="checkbox" id="fin-overhead-en" /> المصاريف العامة (%)</label>
+              </div>
+              <input type="number" id="fin-overhead-pct" min="0" step="0.1" value="0" />
+            </div>
+
+            <div class="toggle-box">
+              <div class="toggle-head">
+                <label><input type="checkbox" id="fin-profit-en" /> هامش الربح (%)</label>
+              </div>
+              <input type="number" id="fin-profit-pct" min="0" step="0.1" value="0" />
+            </div>
+
+            <div class="toggle-box">
+              <div class="toggle-head">
+                <label><input type="checkbox" id="fin-discount-en" /> الخصم (%)</label>
+              </div>
+              <input type="number" id="fin-discount-pct" min="0" step="0.1" value="0" />
+            </div>
+
+            <div class="toggle-box">
+              <div class="toggle-head">
+                <label><input type="checkbox" id="fin-vat-en" /> الضريبة / VAT (%)</label>
+              </div>
+              <input type="number" id="fin-vat-pct" min="0" step="0.1" value="0" />
+              <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">معطلة افتراضيًا لعدم ذكرها بالملف.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">الملخص المالي المباشر</div>
+          <table class="summary-table" id="fin-summary-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TENDER QUOTATION -->
+    <section id="tab-tender" class="tab-section">
+      <div class="panel no-print" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <strong>وضع مقايسة العطاء:</strong> يمكنك تعديل بيانات الجهة ورقم العرض والشروط أدناه، ثم الضغط على طباعة / حفظ PDF (يتم إخفاء أزرار التحكم والبحث تلقائيًا عند الطباعة).
+        </div>
+        <button class="btn btn-accent" id="btn-print-tender-2">طباعة / تصدير PDF</button>
+      </div>
+
+      <div class="tender-sheet">
+        <div class="tender-header">
+          <div style="flex:1; min-width:260px;">
+            <label class="no-print" style="font-size:11px; color:var(--text-muted);">عنوان المشروع:</label>
+            <input type="text" id="t-project-title" style="font-size:18px; font-weight:700; color:var(--primary);" />
+            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">مقايسة أعمال التكييف والتهوية الميكانيكية (HVAC)</div>
+          </div>
+          <div style="text-align:left; min-width:220px;">
+            <div style="font-weight:700; font-size:15px; color:var(--primary);">عرض سعر / مقايسة عطاء</div>
+            <div style="font-size:12.5px; font-weight:700; color:#0f172a; margin-top:3px;" dir="ltr">Yanbu Al-Waha Air Conditioning</div>
+            <div style="font-size:12px; color:var(--text-muted);" id="t-currency-display">العملة: —</div>
+          </div>
+        </div>
+
+        <div class="tender-meta-grid">
+          <div class="field">
+            <label>اسم الجهة / العميل</label>
+            <input type="text" id="t-client" placeholder="أدخل اسم الجهة أو المالك" />
+          </div>
+          <div class="field">
+            <label>رقم العرض / المرجع</label>
+            <input type="text" id="t-ref" placeholder="مثال: Q-HVAC-2026-01" />
+          </div>
+          <div class="field">
+            <label>التاريخ</label>
+            <input type="date" id="t-date" />
+          </div>
+          <div class="field">
+            <label>مدة صلاحية العرض</label>
+            <input type="text" id="t-validity" placeholder="مثال: 30 يومًا من تاريخه" />
+          </div>
+        </div>
+
+        <table class="tender-table">
+          <thead>
+            <tr>
+              <th style="width:65px;">البند</th>
+              <th>بيان الأعمال</th>
+              <th style="width:70px;">الوحدة</th>
+              <th style="width:70px;">الكمية</th>
+              <th style="width:110px;">سعر الوحدة</th>
+              <th style="width:125px;">الإجمالي</th>
+            </tr>
+          </thead>
+          <tbody id="tender-tbody"></tbody>
+        </table>
+
+        <div class="tender-footer-grid">
+          <div>
+            <div class="field" style="margin-bottom:10px;">
+              <label>الملاحظات والشروط العامة</label>
+              <textarea id="t-terms" rows="5"></textarea>
+            </div>
+            <div class="field">
+              <label>بيانات مقدم العرض (الاسم / الشركة / الهاتف / البريد)</label>
+              <textarea id="t-bidder" rows="3" placeholder="اسم الشركة، السجل التجاري، رقم التواصل، البريد الإلكتروني..."></textarea>
+            </div>
+          </div>
+          <div>
+            <table class="summary-table" id="tender-summary-table"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: AUDIT & DWG ANALYSIS -->
+    <section id="tab-audit" class="tab-section">
+      <div class="panel">
+        <div class="panel-title">حالة ملفات DWG المرفقة وقيود القراءة</div>
+        <div class="dwg-grid" id="dwg-cards"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">التعارضات والملاحظات والبنود التي تحتاج استيضاحًا قبل التسعير (RFI)</div>
+        <div class="audit-list" id="audit-cards"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add/Edit Item Modal -->
+  <div class="modal-backdrop" id="item-modal">
+    <div class="modal">
+      <h3 id="modal-title" style="margin-top:0; color:var(--primary);">تعديل بند</h3>
+      <form id="item-form">
+        <input type="hidden" id="m-id" />
+        <div class="modal-grid">
+          <div class="field">
+            <label>رقم البند *</label>
+            <input type="text" id="m-itemNo" required />
+          </div>
+          <div class="field">
+            <label>القسم</label>
+            <input type="text" id="m-section" placeholder="مثال: 1.7" />
+          </div>
+          <div class="field">
+            <label>الوحدة *</label>
+            <input type="text" id="m-unit" required placeholder="عدد / TON / م.ط / بالمقطوعية" />
+          </div>
+          <div class="field">
+            <label>الكمية *</label>
+            <input type="number" id="m-qty" step="any" min="0" required />
+          </div>
+          <div class="field full">
+            <label>الوصف الأصلي (كما في Excel) *</label>
+            <textarea id="m-originalDesc" rows="3" required></textarea>
+          </div>
+          <div class="field full">
+            <label>الشرح العربي المختصر</label>
+            <textarea id="m-arabicSummary" rows="3"></textarea>
+          </div>
+          <div class="field full">
+            <label>المواصفات الفنية / ملاحظات البند</label>
+            <textarea id="m-specNote" rows="2"></textarea>
+          </div>
+          <div class="field">
+            <label>مرجع Excel</label>
+            <input type="text" id="m-excelSource" placeholder="مثال: إضافة يدوية" />
+          </div>
+          <div class="field">
+            <label>مرجع رسم DWG</label>
+            <input type="text" id="m-dwgRef" placeholder="مثال: ME-SD-HV-AC-000-00.dwg" />
+          </div>
+          <div class="field full">
+            <label><input type="checkbox" id="m-reviewFlag" /> تمييز البند كـ "يحتاج مراجعة / استيضاح"</label>
+            <input type="text" id="m-reviewNote" placeholder="سبب المراجعة (إن وجد)" style="margin-top:4px;" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="btn-modal-cancel">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ البند</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
